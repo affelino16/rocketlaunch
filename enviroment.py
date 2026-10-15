@@ -3,7 +3,7 @@ import gymnasium as gym
 env = gym.make('CartPole-v1',render_mode="human"
                )
 
-observation = env.reset()
+observation,info = env.reset()
 
 print(f"Starting observation: {observation}")
 
