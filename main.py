@@ -2,6 +2,7 @@ import argparse
 
 import gymnasium as gym
 from stable_baselines3 import PPO
+from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.evaluation import evaluate_policy
 from stable_baselines3.common.monitor import Monitor
@@ -10,7 +11,36 @@ ENV_ID = "LunarLander-v3"
 MODEL_PATH = "ppo_lunarlander"
 
 
-def train(timesteps):
+class ShowProgressCallback(BaseCallback):
+    """Play one episode in a window every `show_every` timesteps so you can watch the agent improve."""
+
+    def __init__(self, show_every):
+        super().__init__()
+        self.show_every = show_every
+        self.next_show = 0
+
+    def _on_step(self):
+        return True
+
+    def _on_rollout_end(self):
+        if self.num_timesteps < self.next_show:
+            return
+        self.next_show = self.num_timesteps + self.show_every
+
+        env = gym.make(ENV_ID, render_mode="human")
+        obs, info = env.reset()
+        total_reward = 0
+        episode_over = False
+        while not episode_over:
+            action, _states = self.model.predict(obs, deterministic=True)
+            obs, reward, terminated, truncated, info = env.step(action)
+            total_reward += reward
+            episode_over = terminated or truncated
+        env.close()
+        print(f"[{self.num_timesteps} steps] demo episode reward: {total_reward:.1f}")
+
+
+def train(timesteps, show_every):
     # Parallel environments (no rendering while training, it is much faster)
     vec_env = make_vec_env(ENV_ID, n_envs=16)
 
@@ -26,7 +56,8 @@ def train(timesteps):
         ent_coef=0.01,
         verbose=1,
     )
-    model.learn(total_timesteps=timesteps)
+    callback = ShowProgressCallback(show_every) if show_every > 0 else None
+    model.learn(total_timesteps=timesteps, callback=callback)
     model.save(MODEL_PATH)
     vec_env.close()
     print(f"Model saved to {MODEL_PATH}.zip")
@@ -68,11 +99,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Train and watch a PPO agent landing a rocket in LunarLander.")
     parser.add_argument("mode", choices=["train", "eval", "watch"], help="what to do")
     parser.add_argument("--timesteps", type=int, default=1_000_000, help="training timesteps (train)")
+    parser.add_argument("--show-every", type=int, default=0,
+                        help="show one demo episode in a window every N timesteps during training (train, 0 = off)")
     parser.add_argument("--episodes", type=int, default=5, help="number of episodes (eval/watch)")
     args = parser.parse_args()
 
     if args.mode == "train":
-        train(args.timesteps)
+        train(args.timesteps, args.show_every)
     elif args.mode == "eval":
         evaluate(args.episodes)
     else:
